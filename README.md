@@ -1,88 +1,84 @@
-# i18n-overlay — GUI-Übersetzung für Paperclip
+***English** · [Deutsch](README.de.md)*
 
-Übersetzt die Paperclip-Oberfläche zur Laufzeit über eine austauschbare
-JSON-Sprachdatei. Startsprache ist Deutsch (`de.json`); weitere Sprachen
-sind weitere JSON-Dateien nach demselben Schema.
+# i18n-overlay — runtime GUI translation for Paperclip
 
-## Was es macht
+Translates the Paperclip interface at runtime via a swappable JSON language
+file. The seed language is German (`de.json`); additional languages are
+just more JSON files following the same schema.
 
-- Die Engine läuft im Browser und ersetzt sichtbare Oberflächen-Texte gegen
-  Übersetzungen aus dem Wörterbuch.
-- Übersetzt werden:
-  - **Text-Knoten** per **Exakt-Treffer** (der getrimmte Knotentext muss
-    1:1 ein Schlüssel in `text` sein), und
-  - eine **Whitelist von Attributen** — `placeholder`, `title`, `aria-label`
-    — per Exakt-Treffer gegen `attr`.
-- **Nicht Übersetztes bleibt Englisch** (Fallback): fehlt ein Schlüssel oder
-  ist die Übersetzung leer/identisch, wird der Originaltext unverändert
-  gelassen.
-- **Nutzerdaten werden nie angefasst.** Weil ausschließlich exakte
-  Chrome-Strings (feststehende Oberflächen-Texte) gematcht werden, bleiben
-  dynamische Inhalte wie Aufgabentitel, Projektnamen oder Kommentare
-  unberührt — sie sind keine Wörterbuch-Schlüssel.
-- **Skip-Liste:** Inhalte in `script`, `style`, `code`, `pre`, `textarea`
-  und `[contenteditable="true"]` werden ausgelassen.
+## What it does
 
-## Architektur in Kürze
+- The engine runs in the browser and replaces visible interface text with
+  translations from the dictionary.
+- It translates:
+  - **Text nodes** by **exact match** (the trimmed node text must be a 1:1
+    key in `text`), and
+  - a **whitelist of attributes** — `placeholder`, `title`, `aria-label` —
+    by exact match against `attr`.
+- **Anything untranslated stays English** (fallback): if a key is missing or
+  the translation is empty/identical, the original text is left unchanged.
+- **User data is never touched.** Because only exact chrome strings (fixed
+  interface text) are matched, dynamic content such as task titles, project
+  names, or comments is left alone — they aren't dictionary keys.
+- **Skip list:** content inside `script`, `style`, `code`, `pre`, `textarea`
+  and `[contenteditable="true"]` is left out.
 
-Kern ist eine **framework-freie Engine** (`src/engine.ts`):
+## Architecture in brief
 
-- Beim Start ein einmaliger Durchlauf des DOM-Baums (`translateTree`).
-- Danach ein **`MutationObserver`**, der neu eingefügte Knoten,
-  `characterData`-Änderungen und Attribut-Änderungen (gefiltert auf die
-  Whitelist-Attribute) live nachübersetzt. Eigene Schreibvorgänge werden
-  über eine `WeakMap` erkannt und ignoriert, damit keine Endlosschleife
-  entsteht.
-- Ein **Page-Lifetime-Singleton** (`ensureStarted`) stellt sicher, dass die
-  Engine pro Seitenleben nur einmal startet; mehrfaches Mounten ist ein
-  harmloser No-op.
+The core is a **framework-free engine** (`src/engine.ts`):
 
-Dieselbe Engine wird von **zwei Auslieferungswegen** geteilt.
+- On start, a one-time pass over the DOM tree (`translateTree`).
+- Then a **`MutationObserver`** that live-translates newly inserted nodes,
+  `characterData` changes, and attribute changes (filtered to the whitelisted
+  attributes). The engine's own writes are recognized via a `WeakMap` and
+  ignored, so no infinite loop occurs.
+- A **page-lifetime singleton** (`ensureStarted`) ensures the engine starts
+  only once per page lifetime; mounting it multiple times is a harmless no-op.
 
-## Zwei Auslieferungswege
+The same engine is shared by **two delivery paths**.
 
-### A) Paperclip-Plugin (Hauptweg)
+## Two delivery paths
 
-Ein UI-Plugin, das eine unsichtbare Sidebar-Slot-Komponente
-(`I18nOverlayMount`) mountet, die beim ersten Mount die Engine startet.
+### A) Paperclip plugin (primary path)
 
-- **Bauen:**
+A UI plugin that mounts an invisible sidebar slot component
+(`I18nOverlayMount`), which starts the engine on first mount.
+
+- **Build:**
   ```
   pnpm build
   ```
-  Das ruft `tsc` und anschließend `scripts/build-ui.mjs` auf. esbuild
-  bündelt Mount + Engine + das **inlinte Wörterbuch** selbst-enthaltend nach
-  `dist/ui/index.js` (react und das Plugin-SDK bleiben als externe
-  Bare-Specifier, die der Host-Loader shimt).
-- **Installieren:** über Paperclips Plugin-Manager. Plugin-ID:
+  This runs `tsc` followed by `scripts/build-ui.mjs`. esbuild bundles mount +
+  engine + the **inlined dictionary** self-contained into `dist/ui/index.js`
+  (react and the plugin SDK stay external bare specifiers that the host loader
+  shims).
+- **Install:** via Paperclip's plugin manager. Plugin ID:
   `paperclip.i18n-overlay`.
-- **Update-Festigkeit:** Läuft über das Plugin-System und fasst den
-  Paperclip-Core nicht an — übersteht Paperclip-Updates.
+- **Update resilience:** runs through the plugin system and never touches
+  the Paperclip core — survives Paperclip updates.
 
-### B) Userscript (Notnagel)
+### B) Userscript (fallback)
 
-Ein eigenständiges Userscript für Tampermonkey/Violentmonkey, falls der
-Plugin-Weg nicht verfügbar ist.
+A standalone userscript for Tampermonkey/Violentmonkey, in case the plugin
+path isn't available.
 
-- **Bauen:**
+- **Build:**
   ```
   pnpm build:userscript
   ```
-  Das ruft `esbuild.userscript.mjs` auf und schreibt
-  `dist/paperclip-de.user.js` (Userscript-Header + gebündelte Engine +
-  inlintes Wörterbuch).
-- **Installieren:** Datei in Tampermonkey/Violentmonkey importieren.
-- **Update-Festigkeit:** Maximal — fasst Paperclip nie an.
-- **`@match`-Hinweis:** Das Userscript matcht standardmäßig nur
-  `http://localhost:*/*` und `http://127.0.0.1:*/*` (der Default von
-  `npx paperclipai onboard`). Ist Paperclip an LAN/Tailnet oder einen
-  Hostnamen gebunden, eine zusätzliche `@match`-Zeile in
-  `src/userscript/header.txt` ergänzen und mit `pnpm build:userscript`
-  neu bauen.
+  This runs `esbuild.userscript.mjs` and writes `dist/paperclip-de.user.js`
+  (userscript header + bundled engine + inlined dictionary).
+- **Install:** import the file into Tampermonkey/Violentmonkey.
+- **Update resilience:** maximal — never touches Paperclip.
+- **`@match` note:** the userscript matches only `http://localhost:*/*` and
+  `http://127.0.0.1:*/*` by default (the default of
+  `npx paperclipai onboard`). If Paperclip is bound to a LAN/Tailnet address
+  or a hostname, add an extra `@match` line in `src/userscript/header.txt`
+  and rebuild with `pnpm build:userscript`.
 
-## Wörterbuch pflegen / wachsen lassen
+## Maintaining / growing the dictionary
 
-`src/dictionary/de.json` ist die **Quelle der Wahrheit**. Aufbau:
+`src/dictionary/de.json` is the **source of truth**. Structure:
 
 ```json
 {
@@ -92,110 +88,126 @@ Plugin-Weg nicht verfügbar ist.
 }
 ```
 
-- `text` — Map von Original-Oberflächentext auf Übersetzung (Exakt-Treffer
-  auf Text-Knoten).
-- `attr` — dieselbe Logik für die Whitelist-Attribute.
+- `text` — map of original interface text to translation (exact match on
+  text nodes).
+- `attr` — same logic for the whitelisted attributes.
 
-### Neue Strings einsammeln
+### Harvesting new strings
 
 ```
-PAPERCLIP_UI_SRC=/pfad/zu/paperclip/ui/src pnpm harvest
+PAPERCLIP_UI_SRC=/path/to/paperclip/ui/src pnpm harvest
 ```
 
-`tools/harvest.ts` läuft per Babel über die Paperclip-UI-Quellen
-(`ui/src/**/*.tsx`), sammelt JSX-Textkandidaten und Attribut-Strings
-(`placeholder`, `title`, `aria-label`, `label`) und trägt **neue**
-Schlüssel mit **leerem Wert** in `de.json` ein. Bestehende Übersetzungen
-bleiben unangetastet. Test-/Story-Dateien (`.test.`, `.stories.`) werden
-übersprungen; JSX-Text wird Whitespace-normalisiert. Am Ende meldet das
-Tool, wie viele Schlüssel noch unübersetzt (leer) sind.
+`tools/harvest.ts` runs Babel over the Paperclip UI sources
+(`ui/src/**/*.tsx`), collects JSX text candidates and attribute strings
+(`placeholder`, `title`, `aria-label`, `label`), and adds **new** keys with
+an **empty value** to `de.json`. Existing translations are left untouched.
+Test/story files (`.test.`, `.stories.`) are skipped; JSX text is
+whitespace-normalized. At the end the tool reports how many keys are still
+untranslated (empty).
 
-> Da dieses Plugin **eigenständig außerhalb** des Paperclip-Monorepos liegt,
-> muss der Pfad zu den UI-Quellen über die Umgebungsvariable
-> `PAPERCLIP_UI_SRC` auf das `ui/src`-Verzeichnis eines Paperclip-Checkouts
-> zeigen. Fehlt das Verzeichnis, bricht das Tool mit einer Meldung ab.
+> Because this plugin lives **standalone, outside** the Paperclip monorepo,
+> the path to the UI sources must be pointed at the `ui/src` directory of a
+> Paperclip checkout via the `PAPERCLIP_UI_SRC` environment variable. If the
+> directory is missing, the tool aborts with a message.
 
 ### Workflow
 
-1. `pnpm harvest` — neue Schlüssel mit leerem Wert einsammeln.
-2. Leere Werte in `de.json` übersetzen.
-3. Neu bauen: `pnpm build` und/oder `pnpm build:userscript`.
+1. `pnpm harvest` — collect new keys with empty values.
+2. Translate the empty values in `de.json`.
+3. Rebuild: `pnpm build` and/or `pnpm build:userscript`.
 
-> **Wichtig:** Das Wörterbuch wird zur **Build-Zeit** in beide Bundles
-> eingebettet. Eine geänderte `de.json` wirkt erst **nach einem Rebuild**.
-> Grund ist die Plugin-UI-Loader-Beschränkung: Der Host lädt die Plugin-UI
-> als Blob; relative Importe und rohe JSON-Importe sind in diesem Pfad nicht
-> ladbar — deshalb wird das Wörterbuch inlinet. „Austauschbare Sprachdatei"
-> gilt damit auf Dev-/Build-Ebene, nicht zur Laufzeit.
+> **Important:** the dictionary is embedded into both bundles at **build
+> time**. A changed `de.json` only takes effect **after a rebuild**. The
+> reason is a plugin-UI loader limitation: the host loads the plugin UI as a
+> blob; relative imports and raw JSON imports aren't loadable on that path —
+> so the dictionary is inlined. "Swappable language file" therefore applies
+> at the dev/build level, not at runtime.
 
-## Bekannte Grenzen / Risiken
+## Known limits / risks
 
-- **String-Matching gegen die fertige GUI ist fragil.** Ändert eine neue
-  Paperclip-Version einen Oberflächentext, passt der Wörterbuch-Eintrag
-  nicht mehr — dann bleibt der String einfach Englisch. Das **degradiert
-  sicher** (nie falsch, nur unübersetzt). Nach Paperclip-Updates `pnpm
-  harvest` erneut laufen lassen, um neue/geänderte Strings zu sehen.
-- **Keine Interpolation/Plurale in v1.** Zusammengesetzte Strings wie
-  „3 of 5" sind kein Exakt-Treffer und bleiben Englisch.
-- **Plugin-Weg (A) hängt am geteilten Host-DOM.** Slot-UIs teilen sich heute
-  das Host-DOM, deshalb kann die Engine die ganze Oberfläche sehen. Würde
-  ein künftiges Paperclip Slot-UIs in iframes kapseln, bräche Weg A — dann
-  greift der Userscript-Notnagel (Weg B).
-- **Reversibel.** Plugin deaktivieren bzw. Userscript ausschalten → die
-  Oberfläche ist wieder Englisch. Es werden keine Daten verändert.
+- **String matching against the finished GUI is fragile.** If a new Paperclip
+  version changes an interface text, the dictionary entry no longer matches —
+  then the string simply stays English. This **degrades safely** (never
+  wrong, only untranslated). After Paperclip updates, run `pnpm harvest`
+  again to see new/changed strings.
+- **No interpolation/plurals in v1.** Composite strings like "3 of 5" are not
+  an exact match and stay English.
+- **The plugin path (A) depends on the shared host DOM.** Slot UIs share the
+  host DOM today, which is why the engine can see the whole interface. If a
+  future Paperclip were to isolate slot UIs in iframes, path A would break —
+  then the userscript fallback (path B) takes over.
+- **Reversible.** Disable the plugin or turn off the userscript → the
+  interface is English again. No data is modified.
 
-## Entwicklung / Tests
+## Development / tests
 
 ```
-pnpm test        # Vitest + jsdom: Engine + Harvest (14 Tests)
+pnpm test        # Vitest + jsdom: engine + harvest (15 tests)
 pnpm typecheck   # tsc --noEmit
-pnpm build       # Plugin-Bundle nach dist/ui/index.js
+pnpm build       # plugin bundle to dist/ui/index.js
 pnpm build:userscript   # dist/paperclip-de.user.js
-pnpm harvest     # neue Strings aus ui/src/**/*.tsx einsammeln
-pnpm clean       # dist/ löschen
+pnpm harvest     # collect new strings from ui/src/**/*.tsx
+pnpm clean       # delete dist/
 ```
 
-### Dateistruktur
+### File structure
 
 ```
 src/
-  engine.ts             framework-freie Übersetzungs-Engine + Singleton
-  dictionary/de.json    Wörterbuch (Quelle der Wahrheit)
-  manifest.ts           Plugin-Manifest (ID paperclip.i18n-overlay, Sidebar-Slot)
-  worker.ts             Plugin-Worker-Entrypoint
-  index.ts              Plugin-Entrypoint
+  engine.ts             framework-free translation engine + singleton
+  dictionary/de.json    dictionary (source of truth)
+  manifest.ts           plugin manifest (ID paperclip.i18n-overlay, sidebar slot)
+  worker.ts             plugin worker entrypoint
+  index.ts              plugin entrypoint
   ui/
-    Mount.tsx           unsichtbarer Sidebar-Mount, startet die Engine
-    index.ts            UI-Entry (von build-ui.mjs gebündelt)
+    Mount.tsx           invisible sidebar mount, starts the engine
+    index.ts            UI entry (bundled by build-ui.mjs)
   userscript/
-    entry.ts            Userscript-Entry (startet die Engine)
-    header.txt          Userscript-Header (@match etc.)
-scripts/build-ui.mjs    bündelt die Plugin-UI nach dist/ui/index.js
-esbuild.userscript.mjs  baut dist/paperclip-de.user.js
-tools/harvest.ts        Babel-Harvest der UI-Strings
-test/                   Vitest-Suites (Engine + Harvest)
+    entry.ts            userscript entry (starts the engine)
+    header.txt          userscript header (@match etc.)
+scripts/build-ui.mjs    bundles the plugin UI to dist/ui/index.js
+esbuild.userscript.mjs  builds dist/paperclip-de.user.js
+tools/harvest.ts        Babel harvest of UI strings
+test/                   Vitest suites (engine + harvest)
 ```
 
-## Manueller Smoke-Test (vom Nutzer auszuführen)
+## Manual smoke test (to be run by the user)
 
-Diese Schritte sind **in-app gegen ein laufendes Paperclip** durchzuführen
-und nicht Teil der automatisierten Tests.
+These steps are to be performed **in-app against a running Paperclip** and
+are not part of the automated tests.
 
-### Plugin-Modus
+### Plugin mode
 
-1. Paperclip im Dev starten — im Repo-Root `pnpm dev`.
-2. Im Plugin-Manager das Plugin `paperclip.i18n-overlay` für eine Company
-   aktivieren.
-3. Die GUI neu laden.
-4. Prüfen:
-   - Seed-Strings erscheinen deutsch — z.B. in der Sidebar
-     „Projects" → „Projekte", „Run routine" → „Routine ausführen".
-   - Nicht übersetzte Strings bleiben englisch.
-   - Nutzerinhalte (z.B. Aufgabentitel) sind unangetastet.
+1. Start Paperclip in dev — `pnpm dev` at the repo root.
+2. In the plugin manager, enable the `paperclip.i18n-overlay` plugin for a
+   company.
+3. Reload the GUI.
+4. Check:
+   - Seed strings appear in German — e.g. in the sidebar
+     "Projects" → "Projekte", "Run routine" → "Routine ausführen".
+   - Untranslated strings stay English.
+   - User content (e.g. task titles) is untouched.
 
-### Userscript-Modus
+### Userscript mode
 
-1. `dist/paperclip-de.user.js` in Tampermonkey/Violentmonkey installieren.
-2. Paperclip neu laden.
-3. Dieselben Seed-Strings wie oben prüfen (deutsch da, Rest englisch,
-   Nutzerinhalte unberührt).
+1. Install `dist/paperclip-de.user.js` in Tampermonkey/Violentmonkey.
+2. Reload Paperclip.
+3. Check the same seed strings as above (German present, the rest English,
+   user content untouched).
+
+## Adding a new language
+
+The seed dictionary is German, but nothing is German-specific. To add a
+language, copy `src/dictionary/de.json` to e.g. `xx.json`, set
+`$meta.language`, translate the values, point the build at it, and rebuild.
+The harvest/translate/rebuild workflow above is language-agnostic.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
+
+Built against Paperclip's official, MIT-licensed
+[`@paperclipai/plugin-sdk`](https://github.com/paperclipai/paperclip). This
+is an independent, third-party plugin and is not affiliated with or endorsed
+by Paperclip AI.
